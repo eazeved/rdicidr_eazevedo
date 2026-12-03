@@ -1,0 +1,73 @@
+name: CI Pipeline
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+defaults:
+  run:
+    working-directory: codebase/rdicidr-0.1.0
+
+jobs:
+  ci:
+    name: Lint, Test, and Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: codebase/rdicidr-0.1.0/.nvmrc
+          cache: npm
+          cache-dependency-path: codebase/rdicidr-0.1.0/package-lock.json
+
+      - name: Install dependencies
+        id: install
+        run: npm install
+
+      - name: Linter (ESLint)
+        id: lint
+        run: npm run lint
+
+      - name: Test (Jest)
+        id: test
+        run: CI=true npm run test
+
+      - name: Build
+        id: build
+        run: npm run build
+
+      - name: Post PR step feedback
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const icon = (outcome) => {
+              if (outcome === 'success') return '✅ Pass';
+              if (outcome === 'failure') return '❌ Fail';
+              return '⏭️ Skipped';
+            };
+
+            const body = [
+              '### CI Pipeline Results',
+              '',
+              '| Step | Status |',
+              '| --- | --- |',
+              `| 1. Install dependencies (\`npm install\`) | ${icon('${{ steps.install.outcome }}')} |`,
+              `| 2. Linter (\`npm run lint\`) | ${icon('${{ steps.lint.outcome }}')} |`,
+              `| 3. Test (\`CI=true npm run test\`) | ${icon('${{ steps.test.outcome }}')} |`,
+              `| 4. Build (\`npm run build\`) | ${icon('${{ steps.build.outcome }}')} |`,
+            ].join('\n');
+
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body,
+            });
